@@ -6,27 +6,48 @@ RUN mkdir -p /out \
  && GOBIN=/out go install github.com/ExquisiteCore/cnki-search/cmd/cnki@${CNKI_COMMIT}
 
 FROM python:3.12-slim
+
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
+ && apt-get install -y --no-install-recommends ca-certificates gosu \
  && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
+
 COPY pyproject.toml README.md LICENSE THIRD_PARTY_NOTICES.md ./
 COPY cnki_chatgpt ./cnki_chatgpt
+
 RUN pip install --no-cache-dir .
+
 COPY --from=cnki-builder /out/cnki /usr/local/bin/cnki
+
 RUN useradd --create-home --uid 10001 appuser
-USER appuser
+
 ENV CNKI_BIN=/usr/local/bin/cnki \
     HOST=0.0.0.0 \
     PORT=8000 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    CNKI_RECSYS_IP=121.194.4.237
+
+# Runtime DNS override and diagnostics
+RUN printf '%s\n' \
+    '#!/bin/sh' \
+    'set -e' \
+    'if [ -n "$CNKI_RECSYS_IP" ]; then' \
+    '  echo "$CNKI_RECSYS_IP recsys.cnki.net" >> /etc/hosts' \
+    'fi' \
+    'echo "[CNKI] Runtime DNS:"' \
+    'python -c "import socket; print(socket.gethostbyname(\"recsys.cnki.net\"))" || true' \
+    'echo "[CNKI] Runtime HTTPS test:"' \
+    'python -c "import urllib.request,json; r=urllib.request.urlopen(\"https://recsys.cnki.net/RCDService/api/UtilityOpenApi/GenerateClientID\",timeout=15); print(\"HTTP\",r.status,\"Success:\",json.load(r).get(\"Success\"))" || true' \
+    'exec gosu appuser "$@"' \
+    > /usr/local/bin/start-cnki.sh \
+ && chmod 755 /usr/local/bin/start-cnki.sh
+
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()" || exit 1
+
+ENTRYPOINT ["/usr/local/bin/start-cnki.sh"]
+
 CMD ["cnki-chatgpt-mcp"]
-# Temporary CNKI network diagnostics
-RUN python -c 'import socket; print("CNKI DNS:", socket.getaddrinfo("recsys.cnki.net", 443))' || true
-
-RUN python -c 'import socket, ssl; s=socket.create_connection(("43.169.32.126",443),timeout=15); t=ssl.create_default_context().wrap_socket(s,server_hostname="recsys.cnki.net"); print("OVERSEA TLS OK:",t.version()); t.close()' || true
-
-RUN python -c 'import socket, ssl; s=socket.create_connection(("121.194.4.237",443),timeout=15); t=ssl.create_default_context().wrap_socket(s,server_hostname="recsys.cnki.net"); print("DIRECT TLS OK:",t.version()); t.close()' || true

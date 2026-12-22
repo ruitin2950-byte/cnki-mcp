@@ -1,9 +1,15 @@
 ARG CNKI_COMMIT=f7f423c9962c2cfcde8b31086bdb3e1099c46888
 
 FROM golang:1.26-bookworm AS cnki-builder
-ARG CNKI_COMMIT
+
+RUN git clone --depth 1 \
+    https://github.com/ruitin2950-byte/cnki-search.git \
+    /src
+
+WORKDIR /src
+
 RUN mkdir -p /out \
- && GOBIN=/out go install github.com/ExquisiteCore/cnki-search/cmd/cnki@${CNKI_COMMIT}
+ && go build -o /out/cnki ./cmd/cnki
 
 FROM python:3.12-slim
 

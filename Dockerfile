@@ -32,22 +32,22 @@ ENV CNKI_BIN=/usr/local/bin/cnki \
 RUN printf '%s\n' \
     '#!/bin/sh' \
     'set -e' \
+    'echo "[CNKI] Configured IP: ${CNKI_RECSYS_IP:-UNSET}"' \
+    'echo "[CNKI] Hosts before modification:"' \
+    'cat /etc/hosts' \
     'if [ -n "$CNKI_RECSYS_IP" ]; then' \
-    '  echo "$CNKI_RECSYS_IP recsys.cnki.net" >> /etc/hosts' \
+    '  awk "!/recsys[.]cnki[.]net/" /etc/hosts > /tmp/cnki-hosts' \
+    '  printf "%s recsys.cnki.net\n" "$CNKI_RECSYS_IP" >> /tmp/cnki-hosts' \
+    '  cat /tmp/cnki-hosts > /etc/hosts' \
     'fi' \
+    'echo "[CNKI] Hosts after modification:"' \
+    'cat /etc/hosts' \
     'echo "[CNKI] Runtime DNS:"' \
-    'python -c "import socket; print(socket.gethostbyname(\"recsys.cnki.net\"))" || true' \
-    'echo "[CNKI] Runtime HTTPS test:"' \
-    'python -c "import urllib.request,json; r=urllib.request.urlopen(\"https://recsys.cnki.net/RCDService/api/UtilityOpenApi/GenerateClientID\",timeout=15); print(\"HTTP\",r.status,\"Success:\",json.load(r).get(\"Success\"))" || true' \
+    'getent ahostsv4 recsys.cnki.net || true' \
+    'echo "[CNKI] DNS as appuser:"' \
+    'gosu appuser python -c "import socket; print(socket.getaddrinfo(\"recsys.cnki.net\",443))" || true' \
+    'echo "[CNKI] HTTPS as appuser:"' \
+    'gosu appuser python -c "import urllib.request,json; r=urllib.request.urlopen(\"https://recsys.cnki.net/RCDService/api/UtilityOpenApi/GenerateClientID\",timeout=15); print(\"HTTP\",r.status,\"Success:\",json.load(r).get(\"Success\"))" || true' \
     'exec gosu appuser "$@"' \
     > /usr/local/bin/start-cnki.sh \
  && chmod 755 /usr/local/bin/start-cnki.sh
-
-EXPOSE 8000
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()" || exit 1
-
-ENTRYPOINT ["/usr/local/bin/start-cnki.sh"]
-
-CMD ["cnki-chatgpt-mcp"]

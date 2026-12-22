@@ -24,3 +24,9 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()" || exit 1
 CMD ["cnki-chatgpt-mcp"]
+# Temporary CNKI network diagnostics
+RUN python -c 'import socket; print("CNKI DNS:", socket.getaddrinfo("recsys.cnki.net", 443))' || true
+
+RUN python -c 'import socket, ssl; s=socket.create_connection(("43.169.32.126",443),timeout=15); t=ssl.create_default_context().wrap_socket(s,server_hostname="recsys.cnki.net"); print("OVERSEA TLS OK:",t.version()); t.close()' || true
+
+RUN python -c 'import socket, ssl; s=socket.create_connection(("121.194.4.237",443),timeout=15); t=ssl.create_default_context().wrap_socket(s,server_hostname="recsys.cnki.net"); print("DIRECT TLS OK:",t.version()); t.close()' || true
